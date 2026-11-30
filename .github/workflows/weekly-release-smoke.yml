@@ -1,8 +1,8 @@
 name: Weekly tagged-release smoke
 on:
   schedule:
-    # Sunday 08:17 PST / 09:17 PDT. GitHub schedules may start later.
-    - cron: '17 16 * * 0'
+    # Saturday 08:17 PST / 09:17 PDT. GitHub schedules may start later.
+    - cron: '17 16 * * 6'
 permissions:
   contents: read
 concurrency:
@@ -26,7 +26,11 @@ jobs:
           ref: ${{ github.sha }}
           path: control
           persist-credentials: false
+      - id: schedule_slot
+        name: Check alternating Pacific Saturday slot
+        run: python3 control/.github/scripts/native_smoke_slot.py hyperjump >> "$GITHUB_OUTPUT"
       - id: tags
+        if: steps.schedule_slot.outputs.active == 'true'
         name: Select and claim new version tags
         env:
           GH_TOKEN: ${{ github.token }}

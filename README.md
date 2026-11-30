@@ -45,7 +45,7 @@ The DMG is written to `dist/Hyper Jump-macOS-<arch>.dmg`.
 
 ## GitHub Releases
 
-Native CI checks new `vMAJOR.MINOR.PATCH` tags on Sunday morning Pacific. It builds Linux and Windows executables and performs a short startup smoke test. Existing tags are baselined, macOS builds stay local, and CI does not publish releases or installers. The older macOS release workflow is retained but disabled.
+Native CI checks new `vMAJOR.MINOR.PATCH` tags on alternating Saturday mornings Pacific, starting December 5, 2026. The off-week check does not claim tags or start builds. It builds Linux and Windows executables and performs a short startup smoke test. Existing tags are baselined, macOS builds stay local, and CI does not publish releases or installers. The older macOS release workflow is retained but disabled.
 
 ## Controls
 
