@@ -1,0 +1,10 @@
+{
+  "bundles": {
+    "com.tlolabs.hyperjump": {
+      "dmg": {
+        "arm64": "Hyper.Jump-macOS-arm64.dmg",
+        "x86_64": "Hyper.Jump-macOS-x86_64.dmg"
+      }
+    }
+  }
+}
