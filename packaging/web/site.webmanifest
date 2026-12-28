@@ -1,0 +1,14 @@
+{
+  "name": "Hyper Jump",
+  "short_name": "Hyper Jump",
+  "description": "An arcade space shooter. Defend your starfighter and defeat the Overmind.",
+  "display": "standalone",
+  "start_url": "./",
+  "scope": "./",
+  "background_color": "#06031c",
+  "theme_color": "#080622",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -94,8 +94,8 @@ class AlienShooterGame(ShowBase):
         self.accept("e", self.toggle_shield)
         self.accept("r", self.restart_game)
 
-        self.turn_speed = 70.0
-        self.pitch_speed = 55.0
+        # Pointer deltas are in pixels since the previous frame, not pixels per second.
+        self.degrees_per_pixel = 0.13
         self.fire_cooldown = 0.14
         self.cooldown_left = 0.0
         self.spawn_timer = 0.0
@@ -306,6 +306,7 @@ class AlienShooterGame(ShowBase):
             align=TextNode.ACenter,
             mayChange=True,
         )
+        self.game_over_text.setBin("fixed", 32)
 
         self.flash_card = self._make_flash_card((1.0, 0.2, 0.2, 0.0), 20)
         self.bomb_flash_card = self._make_flash_card((0.7, 0.95, 1.0, 0.0), 19)
@@ -341,7 +342,7 @@ class AlienShooterGame(ShowBase):
     def _make_flash_card(self, color: tuple[float, float, float, float], sort: int) -> NodePath:
         card = CardMaker(f"flash-{sort}")
         card.setFrameFullscreenQuad()
-        node = self.aspect2d.attachNewNode(card.generate())
+        node = self.render2d.attachNewNode(card.generate())
         node.setTransparency(TransparencyAttrib.MAlpha)
         node.setColor(*color)
         node.setBin("fixed", sort)
@@ -752,7 +753,7 @@ class AlienShooterGame(ShowBase):
         self.cooldown_left = 0.24
         direction = self.camera.getQuat(self.render).getForward()
         origin = self.camera.getPos(self.render) + direction * 1.8
-        self._spawn_player_projectile(origin, direction * 28.0, "bubble_shot", damage=3, radius=1.2, ttl=3.5)
+        self._spawn_player_projectile(origin, direction * 28.0, "bubble_shot", damage=3, radius=1.2, ttl=6.0)
         self.message_text.setText("Bubble gun fired")
         self._refresh_ui()
 
@@ -846,8 +847,10 @@ class AlienShooterGame(ShowBase):
         )
 
     def _spawn_enemy_mouth(self, alien: Alien) -> None:
-        origin = alien.root.getPos(self.render) + alien.root.getQuat(self.render).getForward() * -alien.radius * 0.75
-        direction = (self.camera.getPos(self.render) - origin).normalized()
+        center = alien.root.getPos(self.render)
+        to_ship = self.camera.getPos(self.render) - center
+        direction = to_ship.normalized()
+        origin = center + direction * alien.radius * 0.75
         node = self.projectiles_root.attachNewNode("mouth")
         self._build_mouth_projectile(node, alien.kind == "boss")
         node.setPos(origin)
@@ -859,7 +862,7 @@ class AlienShooterGame(ShowBase):
                 velocity=direction * speed,
                 radius=1.0 if alien.kind == "boss" else 0.7,
                 damage=damage,
-                ttl=5.0,
+                ttl=to_ship.length() / speed + 0.5,
                 kind="mouth",
                 source="enemy",
             )
@@ -890,35 +893,25 @@ class AlienShooterGame(ShowBase):
         best_type: str | None = None
         best_object: object | None = None
         best_distance = float("inf")
-        best_miss = float("inf")
 
-        def consider(obj: object, position: Vec3, radius: float, label: str, threshold: float) -> None:
-            nonlocal best_type, best_object, best_distance, best_miss
+        def consider(obj: object, position: Vec3, radius: float, label: str) -> None:
+            nonlocal best_type, best_object, best_distance
             to_target = position - self.camera.getPos(self.render)
-            distance = to_target.length()
-            if distance <= 0.001:
+            depth = forward.dot(to_target)
+            miss_sq = forward.cross(to_target).lengthSquared()
+            if depth <= 0.0 or miss_sq > radius ** 2:
                 return
-            direction = to_target / distance
-            if forward.dot(direction) < threshold:
-                return
-            miss_distance = forward.cross(direction).length() * distance
-            if miss_distance <= radius and distance < best_distance:
+            distance = depth - math.sqrt(radius ** 2 - miss_sq)
+            if distance < best_distance:
                 best_type = label
                 best_object = obj
                 best_distance = distance
-                best_miss = miss_distance
-            elif miss_distance < best_miss and distance < best_distance * 1.08:
-                best_type = label
-                best_object = obj
-                best_distance = distance
-                best_miss = miss_distance
 
         for bubble in self.power_bubbles:
-            consider(bubble, bubble.root.getPos(self.render), bubble.radius, "power", 0.93)
+            consider(bubble, bubble.root.getPos(self.render), bubble.radius, "power")
 
         for alien in self.aliens:
-            threshold = 0.9 if alien.kind == "boss" else 0.94
-            consider(alien, alien.root.getPos(self.render), alien.radius * (1.55 if alien.kind == "boss" else 1.0), "alien", threshold)
+            consider(alien, alien.root.getPos(self.render), alien.radius * (1.55 if alien.kind == "boss" else 1.0), "alien")
 
         return best_type, best_object
 
@@ -965,9 +958,6 @@ class AlienShooterGame(ShowBase):
             self.score += 25
             self.boss = None
             self.boss_text.setText("")
-            self.message_text.setText("Boss destroyed. Planet secured.")
-            self.stage = "victory"
-            self.game_over = True
         else:
             self.score += 1
             self.kills_this_level += 1
@@ -1058,7 +1048,6 @@ class AlienShooterGame(ShowBase):
             self.game_over = True
             self.message_text.setText("Hull breach. Press R to restart")
             self.boss_text.setText("")
-            self.game_over_text.setText("HULL BREACH")
         self._refresh_ui()
 
     def _heal_hull_from_shield(self, shield_spent: float) -> None:
@@ -1076,8 +1065,9 @@ class AlienShooterGame(ShowBase):
         self.attached_text.setText(f"Attached: {attached_count}")
         self.attached_text.setFg((1.0, 0.35, 0.35, 1.0 if attached_count else 0.25))
         self.attached_overlay.setColor(1.0, 0.32, 0.32, min(0.85, attached_count * 0.16))
-        if not self.game_over or self.health > 0:
-            self.game_over_text.setText("")
+        if self.game_over:
+            result = "PLANET SECURED" if self.stage == "victory" else "HULL BREACH"
+            self.game_over_text.setText(f"{result}\nPress R to fly again")
 
         if self.stage == "assault":
             self.stage_text.setText("Sector: Alien Front")
@@ -1111,6 +1101,8 @@ class AlienShooterGame(ShowBase):
         if not self.planet.isHidden():
             cam_point = self.camera.getRelativePoint(self.render, self.planet.getPos(self.render))
             directions: list[str] = []
+            if cam_point.y < 0.0:
+                directions.append("BEHIND")
             if cam_point.x > 12.0:
                 directions.append("RIGHT")
             elif cam_point.x < -12.0:
@@ -1140,7 +1132,7 @@ class AlienShooterGame(ShowBase):
             self.message_text.setText("Boss destroyed. Press R to fly again.")
             self._refresh_ui()
 
-    def _update_camera(self, dt: float) -> None:
+    def _update_camera(self) -> None:
         if not self.mouseWatcherNode.hasMouse():
             return
 
@@ -1150,8 +1142,8 @@ class AlienShooterGame(ShowBase):
         if dx == 0 and dy == 0:
             return
 
-        heading = self.camera.getH() - dx * self.turn_speed * dt
-        pitch = self.camera.getP() - dy * self.pitch_speed * dt
+        heading = self.camera.getH() - dx * self.degrees_per_pixel
+        pitch = self.camera.getP() - dy * self.degrees_per_pixel
         pitch = max(-55.0, min(55.0, pitch))
         self.camera.setHpr(heading, pitch, 0)
         self.win.movePointer(0, self.center_x, self.center_y)
@@ -1214,7 +1206,7 @@ class AlienShooterGame(ShowBase):
         t = globalClock.getFrameTime()
         for bubble in self.power_bubbles:
             bubble.ttl -= dt
-            if bubble.ttl <= 0.0:
+            if bubble.ttl <= 0.0 or bubble.root.getY() <= 0.0:
                 bubble.root.removeNode()
                 continue
 
@@ -1229,6 +1221,9 @@ class AlienShooterGame(ShowBase):
     def _update_projectiles(self, dt: float) -> None:
         remaining: list[Projectile] = []
         for projectile in self.projectiles:
+            if self.game_over:
+                remaining.append(projectile)
+                continue
             projectile.ttl -= dt
             if projectile.ttl <= 0.0:
                 projectile.root.removeNode()
@@ -1237,7 +1232,8 @@ class AlienShooterGame(ShowBase):
             if projectile.kind == "missile" and projectile.target is not None and projectile.target in self.aliens:
                 desired = (projectile.target.root.getPos(self.render) - projectile.root.getPos(self.render)).normalized()
                 current = projectile.velocity.normalized()
-                steer = (current * 0.78 + desired * 0.22).normalized()
+                carry = 0.78 ** (dt * 60.0)
+                steer = (current * carry + desired * (1.0 - carry)).normalized()
                 projectile.velocity = steer * projectile.velocity.length()
                 projectile.root.lookAt(projectile.target.root)
 
@@ -1290,6 +1286,8 @@ class AlienShooterGame(ShowBase):
             if mouth.damage_timer <= 0.0:
                 mouth.damage_timer = 0.8
                 self._damage_player(1)
+                if self.game_over:
+                    return
                 self.message_text.setText("They are eating through the hull")
 
     def _update_boss(self, dt: float) -> None:
@@ -1336,12 +1334,14 @@ class AlienShooterGame(ShowBase):
 
             alien.root.setPos(alien.root.getPos() + alien.velocity * dt)
 
-            if alien.attack_cooldown <= 0.0 and alien.root.getY() < 70.0:
-                alien.attack_cooldown = 2.2 if alien.kind == "escort" else 2.8
-                self._spawn_enemy_mouth(alien)
-
             if alien.root.getPos().length() <= 2.1:
                 hit_list.append(alien)
+            elif alien.root.getY() <= 0.0:
+                self.aliens.remove(alien)
+                alien.root.removeNode()
+            elif alien.attack_cooldown <= 0.0 and alien.root.getY() < 70.0:
+                alien.attack_cooldown = 2.2 if alien.kind == "escort" else 2.8
+                self._spawn_enemy_mouth(alien)
 
         for alien in hit_list:
             if alien in self.aliens:
@@ -1366,19 +1366,12 @@ class AlienShooterGame(ShowBase):
             effect_type = effect.getTag("effect_type")
 
             if effect_type == "laser":
-                alpha = ttl / 0.05
-                color = effect.getColor()
-                effect.setColor(color[0], color[1], color[2], max(0.0, alpha))
+                effect.setAlphaScale(ttl / 0.05)
             elif effect_type == "shockwave":
-                alpha = ttl / 0.22
-                scale = 1.0 + (0.22 - ttl) * 8.0
-                effect.setScale(scale)
-                color = effect.getColor()
-                effect.setColor(color[0], color[1], color[2], max(0.0, alpha))
+                effect.setScale(1.0 + (0.22 - ttl) * 8.0)
+                effect.setAlphaScale(ttl / 0.22)
             else:
-                alpha = min(1.0, ttl / 0.28)
-                color = effect.getColor()
-                effect.setColor(color[0], color[1], color[2], max(0.0, alpha))
+                effect.setAlphaScale(min(1.0, ttl / 0.28))
                 effect.setScale(effect.getScale() + Vec3(dt * 6.0))
 
             remaining.append(effect)
@@ -1401,16 +1394,19 @@ class AlienShooterGame(ShowBase):
 
         self.flash_card.setColor(1.0, 0.2, 0.2, min(0.35, self.flash_timer * 2.0))
         self.bomb_flash_card.setColor(0.7, 0.95, 1.0, min(0.32, self.bomb_flash_timer * 1.8))
-        self.game_over_card.setColor(0.02, 0.02, 0.05, 0.58 if self.game_over and self.health <= 0 else 0.0)
+        self._update_effects(dt)
+        if self.game_over:
+            self.game_over_card.setColor(0.02, 0.02, 0.05, 0.58)
+            return Task.cont
 
-        self._update_camera(dt)
+        self._update_camera()
         self._update_shield(dt)
         self._update_stars(dt)
         self._update_planet(dt)
         self._update_power_bubbles(dt)
         self._update_projectiles(dt)
-        self._update_effects(dt)
-        self._update_latched_mouths(dt)
+        if not self.game_over:
+            self._update_latched_mouths(dt)
 
         if self.game_over:
             self._refresh_ui()
