@@ -1,0 +1,26 @@
+; Hyper Jump - Godot 4.8
+config_version=5
+
+[application]
+config/name="Hyper Jump"
+config/version="2.0.0"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+run/main_scene="res://main.tscn"
+boot_splash/bg_color=Color(0.024, 0.016, 0.09, 1)
+boot_splash/show_image=false
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="disabled"
+window/handheld/orientation=6
+
+[input_devices]
+pointing/emulate_mouse_from_touch=false
+pointing/emulate_touch_from_mouse=false
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
+environment/defaults/default_clear_color=Color(0.024, 0.016, 0.09, 1)

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Hyper Jump</title>
+  <meta name="description" content="Pilot a starfighter, survive three alien waves and take down the Overmind in this pixel-art space shooter.">
+  <meta name="theme-color" content="#080622">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Hyper Jump">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Hyper Jump">
+  <meta property="og:description" content="Survive three alien waves, upgrade your ship and take down the Overmind. Play in your browser.">
+  <meta property="og:image" content="share-card.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Hyper Jump title beside a white and orange starfighter speeding past a ringed planet.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Hyper Jump">
+  <meta name="twitter:description" content="A pixel-art space shooter. Play in your browser.">
+  <meta name="twitter:image" content="share-card.png">
+  <meta name="twitter:image:alt" content="Hyper Jump starfighter against a bright coral planet.">
+  <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="license" href="Godot-LICENSES.txt">
+  <style>
+    * { box-sizing:border-box }
+    body, html, canvas { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#06031c; color:white; touch-action:none; overscroll-behavior:none }
+    canvas { display:block; outline:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none }
+    #insets { position:absolute; pointer-events:none; visibility:hidden; padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px) }
+    #loader { position:fixed; inset:0; background:#06031c url("launch.webp") center/100% 100% no-repeat; font:bold clamp(12px,1vw,18px) monospace; letter-spacing:0.12em }
+    #loading { position:absolute; top:50%; left:23.5%; transform:translate(-50%,-50%); display:grid; justify-items:center; gap:2vh; width:min(42vw,86vh) }
+    #logo { width:100%; image-rendering:pixelated }
+    progress { accent-color:#ffcc3c; width:69%; height:12px; background:#21174b; border:2px solid #70639f; border-radius:0 }
+    progress::-webkit-progress-bar { background:#21174b }
+    progress::-webkit-progress-value { background:#ffcc3c }
+    #issue { max-width:42ch; padding:1em; line-height:1.5; text-align:center; background:#080622ee; letter-spacing:normal }
+    #retry { background:#ffcc3c; color:#080622; padding:0.8em 1.8em; border:2px solid #fff4b5; font:inherit; cursor:pointer }
+    @media (max-aspect-ratio:107/100) {
+      #loader { background:linear-gradient(transparent 45%,#06031c 83%) top/100% 90vw no-repeat, #06031c url("launch.webp") top right/158% auto no-repeat }
+      #loading { width:min(90vw,50vh); left:50%; top:64% }
+    }
+  </style>
+  $GODOT_HEAD_INCLUDE
+</head>
+<body>
+  <div id="insets"></div>
+  <canvas id="canvas" tabindex="0" aria-label="Hyper Jump. Press Enter to start. Aim with the mouse or arrow keys. Hold Space or click to fire. Press P to pause."></canvas>
+  <div id="loader">
+    <div id="loading" role="status">
+      <img id="logo" src="title.png" alt="Hyper Jump">
+      <progress id="progress" aria-label="Loading game"></progress>
+      <span id="caption">LOADING</span>
+      <div id="issue" hidden></div>
+      <button id="retry" hidden>RELOAD</button>
+      <noscript>Enable JavaScript to play Hyper Jump.</noscript>
+    </div>
+  </div>
+  <script src="$GODOT_URL"></script>
+  <script>
+  (() => {
+    'use strict';
+    const canvas = document.getElementById('canvas');
+    const progress = document.getElementById('progress');
+    const caption = document.getElementById('caption');
+    const loader = document.getElementById('loader');
+    const config = $GODOT_CONFIG;
+    const retry = document.getElementById('retry');
+    const issue = document.getElementById('issue');
+    let message = '';
+    let shareTimer;
+    let failed = false;
+
+    function fail(error) {
+      failed = true;
+      console.error(error);
+      loader.hidden = false;
+      progress.hidden = caption.hidden = true;
+      issue.hidden = retry.hidden = false;
+      issue.textContent = 'Hyper Jump needs WebGL 2, WebAssembly and an HTTP or HTTPS connection. Check your browser and network, then reload.';
+    }
+    function report(text) {
+      message = text;
+      clearTimeout(shareTimer);
+      shareTimer = setTimeout(() => { message = ''; }, 2400);
+    }
+    window.hyperJump = {
+      hidden: () => document.hidden,
+      lowMotion: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      canExpand: () => Boolean(document.fullscreenEnabled && document.documentElement.requestFullscreen),
+      expand() {
+        const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+        change.catch(() => {});
+      },
+      safeArea(width, height) {
+        const css = getComputedStyle(document.getElementById('insets'));
+        const x = width / Math.max(1, window.innerWidth);
+        const y = height / Math.max(1, window.innerHeight);
+        return [parseFloat(css.paddingLeft)*x, parseFloat(css.paddingTop)*y,
+          parseFloat(css.paddingRight)*x, parseFloat(css.paddingBottom)*y];
+      },
+      shareStatus: () => message,
+      async shareScore(score, won, elite) {
+        const url = document.querySelector('link[rel="canonical"]')?.href || new URL('./', location.href).href;
+        const text = 'I scored ' + score + ' in Hyper Jump' + (elite ? ' on Elite' : '') +
+          (won ? ' and defeated the Overmind!' : '!') + ' Can you beat my run?';
+        if (navigator.share) {
+          try {
+            await navigator.share({title:'Hyper Jump', text, url});
+            return;
+          } catch (error) {
+            if (error.name === 'AbortError') return;
+          }
+        }
+        try {
+          await navigator.clipboard.writeText(text + ' ' + url);
+          report('COPIED!');
+        } catch {
+          window.prompt('Copy your score and game link', text + ' ' + url);
+        }
+      },
+    };
+
+    retry.addEventListener('click', () => location.reload());
+    canvas.addEventListener('contextmenu', event => event.preventDefault());
+    canvas.addEventListener('webglcontextlost', () => fail(new Error('WebGL context lost')));
+    try {
+      const missing = Engine.getMissingFeatures({threads:$GODOT_THREADS_ENABLED});
+      if (missing.length || location.protocol === 'file:') {
+        fail(new Error('Missing web features ' + missing.join(', ')));
+        return;
+      }
+      new Engine(config).startGame({
+        onProgress(current, total) {
+          if (total > 0 && current > 0) {
+            progress.max = total;
+            progress.value = current;
+            caption.textContent = current < total ? 'LOADING ' + Math.floor(100 * current / total) + '%' : 'STARTING';
+          }
+        }
+      }).then(() => {
+        if (!failed) {
+          loader.hidden = true;
+          canvas.focus({preventScroll:true});
+        }
+      }).catch(fail);
+    } catch (error) {
+      fail(error);
+    }
+  })();
+  </script>
+</body>
+</html>
